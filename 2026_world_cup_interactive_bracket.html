@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2026 FIFA World Cup — Interactive Bracket</title>
+<style>
+  :root{
+    --bg:#0e1a2b; --card:#13243b; --border:#2a4060; --border-strong:#3a557c;
+    --text:#f2f1ea; --text-muted:#9aa7bb;
+    --win-bg:#1f3a1a; --win-text:#bfe39a; --win-border:#4f8a2c;
+    --gold-bg:#3a2c0c; --gold-text:#f2c14e; --gold-border:#caa23d;
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); margin:0; padding:20px 12px 60px;
+  }
+  h1{font-size:18px;font-weight:600;margin:0 0 2px}
+  .subtitle{font-size:12px;color:var(--text-muted);margin:0 0 14px}
+  .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px}
+  .legend{display:flex;gap:12px;font-size:12px;color:var(--text-muted)}
+  .legend span{display:inline-flex;align-items:center;gap:4px}
+  .pdot{width:7px;height:7px;border-radius:50%;display:inline-block}
+  button{font-size:12px;background:var(--card);color:var(--text);border:1px solid var(--border-strong);border-radius:6px;padding:6px 10px;cursor:pointer}
+  button:hover{background:var(--border)}
+  .bwrap{overflow-x:auto;padding-bottom:10px}
+  .canvas{position:relative;min-width:1450px;height:600px}
+  .coltitle{position:absolute;top:0;font-size:11px;font-weight:600;color:var(--gold-text);text-transform:uppercase;letter-spacing:.04em;width:128px;text-align:center}
+  .mcard{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:3px;height:52px}
+  .tb{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;text-align:left;background:var(--card);border:1px solid var(--border);border-left:3px solid var(--border);border-radius:6px;padding:5px 6px;font-size:11px;line-height:1.2;color:var(--text);cursor:pointer}
+  .tb:hover:not(:disabled){background:var(--border)}
+  .tb:disabled{color:var(--text-muted);cursor:not-allowed}
+  .tb.sel{background:var(--win-bg);font-weight:600;border-color:var(--win-border);color:var(--win-text)}
+  .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .pdots{display:flex;gap:2px;flex:none}
+  .checkmark{font-size:11px;flex:none}
+  .cline{position:absolute;background:var(--border-strong)}
+  .hline{height:1px}
+  .vline{width:1px}
+  .champ{position:absolute;width:200px;text-align:center;border:1px solid var(--gold-border);border-radius:10px;padding:10px;background:var(--gold-bg);display:flex;flex-direction:column;align-items:center;gap:4px}
+  .champ .trophy{font-size:22px}
+  .champ span.name{font-size:13px;font-weight:600;color:var(--gold-text)}
+  .champ .muted{font-size:11px;font-weight:400;color:var(--text-muted)}
+  .footer-note{font-size:11px;color:var(--text-muted);margin-top:24px;border-top:1px solid var(--border);padding-top:12px;max-width:700px}
+</style>
+</head>
+<body>
+<h1>2026 FIFA World Cup — interactive bracket</h1>
+<p class="subtitle">Click a team to advance them. Picking a different winner clears everything downstream of that match.</p>
+
+<div class="topbar">
+  <div class="legend">
+    <span><span class="pdot" style="background:#7cc24a"></span>Pick 1</span>
+    <span><span class="pdot" style="background:#4a9be0"></span>Pick 2</span>
+    <span><span class="pdot" style="background:#d99a3d"></span>Pick 3</span>
+  </div>
+  <button onclick="resetAll()">Reset bracket</button>
+</div>
+
+<div class="bwrap"><div class="canvas" id="canvas"></div></div>
+
+<div class="footer-note">Border colors on team names are stylized match accents, not literal flag colors. Pick 1/2/3 dots reflect the three office-pool entries you submitted; teams not appearing in any pick show no dots.</div>
+
+<script>
+const TEAMS_L = [
+ ["Germany","Paraguay"],["France","Sweden"],["South Africa","Canada"],["Netherlands","Morocco"],
+ ["Portugal","Croatia"],["Spain","Austria"],["United States","Bosnia & Herz."],["Belgium","Senegal"]
+];
+const COLORS_L = [
+ ["gray","red"],["blue","amber"],["green","red"],["coral","red"],
+ ["red","blue"],["amber","coral"],["blue","amber"],["amber","green"]
+];
+const TEAMS_R = [
+ ["Brazil","Japan"],["Ivory Coast","Norway"],["Mexico","Ecuador"],["England","DR Congo"],
+ ["Argentina","Cape Verde"],["Australia","Egypt"],["Switzerland","Algeria"],["Colombia","Ghana"]
+];
+const COLORS_R = [
+ ["green","red"],["coral","red"],["green","amber"],["red","blue"],
+ ["blue","coral"],["green","red"],["red","green"],["amber","green"]
+];
+const COLORHEX = {gray:"#9aa7bb",red:"#e0645f",blue:"#4a9be0",green:"#7cc24a",amber:"#d99a3d",coral:"#e08a5a",teal:"#4fc4a0",purple:"#9b8fe0",pink:"#e07ba0"};
+const PICKHEX = {1:"#7cc24a",2:"#4a9be0",3:"#d99a3d"};
+const PICKS = {"France":[1,2,3],"Canada":[1,3],"Morocco":[2],"Croatia":[2,3],"Spain":[1],"United States":[1],"Belgium":[2,3],"Japan":[1],"Ivory Coast":[2],"Mexico":[3],"DR Congo":[1,2,3],"Argentina":[2,3],"Egypt":[2,3],"Switzerland":[1,3]};
+
+const cardW=128, cardH=52, rowStride=66, colStride=156, topPad=26;
+
+const state = {
+  L:{w0:Array(8).fill(null),w1:Array(4).fill(null),w2:Array(2).fill(null),w3:Array(1).fill(null)},
+  R:{w0:Array(8).fill(null),w1:Array(4).fill(null),w2:Array(2).fill(null),w3:Array(1).fill(null)},
+  final:null
+};
+
+function pick(side, round, idx, slot){
+  if(side==='F'){ state.final = slot; render(); return; }
+  const s = state[side];
+  if(round===0){s.w0[idx]=slot; s.w1=Array(4).fill(null); s.w2=Array(2).fill(null); s.w3=Array(1).fill(null); state.final=null;}
+  else if(round===1){s.w1[idx]=slot; s.w2=Array(2).fill(null); s.w3=Array(1).fill(null); state.final=null;}
+  else if(round===2){s.w2[idx]=slot; s.w3=Array(1).fill(null); state.final=null;}
+  else if(round===3){s.w3[0]=slot; state.final=null;}
+  render();
+}
+function resetAll(){
+  state.L={w0:Array(8).fill(null),w1:Array(4).fill(null),w2:Array(2).fill(null),w3:Array(1).fill(null)};
+  state.R={w0:Array(8).fill(null),w1:Array(4).fill(null),w2:Array(2).fill(null),w3:Array(1).fill(null)};
+  state.final=null;
+  render();
+}
+function dots(name){
+  const p = PICKS[name];
+  if(!p) return '';
+  return '<span class="pdots">'+p.map(n=>'<span class="pdot" style="background:'+PICKHEX[n]+'"></span>').join('')+'</span>';
+}
+function tBtn(side,round,idx,slot,team,selected){
+  const hex=COLORHEX[team.color]||"#9aa7bb";
+  const dim=team.name===null;
+  const nm=team.name||"TBD";
+  return '<button class="tb '+(selected?'sel':'')+'" '+(dim?'disabled':'')+' style="border-left-color:'+hex+'" onclick="pick(\''+side+'\','+round+','+idx+','+slot+')"><span class="tn">'+nm+'</span>'+dots(team.name)+(selected?'<span class="checkmark">&#10003;</span>':'')+'</button>';
+}
+function mCard(x,y,side,round,idx,a,b,selA,selB){
+  return '<div class="mcard" style="left:'+x+'px;top:'+y+'px;width:'+cardW+'px">'+tBtn(side,round,idx,0,a,selA)+tBtn(side,round,idx,1,b,selB)+'</div>';
+}
+function hline(xa,xb,y){
+  const left=Math.min(xa,xb), w=Math.abs(xb-xa);
+  return '<div class="cline hline" style="left:'+left+'px;top:'+y+'px;width:'+w+'px"></div>';
+}
+function vline(x,ya,yb){
+  const top=Math.min(ya,yb), h=Math.abs(yb-ya);
+  return '<div class="cline vline" style="left:'+x+'px;top:'+top+'px;height:'+h+'px"></div>';
+}
+function branchConnect(x1,y1,y2,x2,yMid){
+  const midX=(x1+x2)/2;
+  return hline(x1,midX,y1)+hline(x1,midX,y2)+vline(midX,y1,y2)+hline(midX,x2,yMid);
+}
+function processSide(side, TEAMS, COLORS, winners, colXs, mirrored){
+  const r32C=[]; for(let i=0;i<8;i++){ r32C.push(topPad+i*rowStride+cardH/2); }
+  const r16C=[0,1,2,3].map(i=>(r32C[2*i]+r32C[2*i+1])/2);
+  const qfC=[0,1].map(i=>(r16C[2*i]+r16C[2*i+1])/2);
+  const sfC=(qfC[0]+qfC[1])/2;
+  const r32T = TEAMS.map((p,i)=>[{name:p[0],color:COLORS[i][0]},{name:p[1],color:COLORS[i][1]}]);
+  const r16T=[];
+  for(let i=0;i<4;i++){
+    const li=2*i, ri=2*i+1;
+    const a = winners.w0[li]!=null ? r32T[li][winners.w0[li]] : {name:null,color:'gray'};
+    const b = winners.w0[ri]!=null ? r32T[ri][winners.w0[ri]] : {name:null,color:'gray'};
+    r16T.push([a,b]);
+  }
+  const qfT=[];
+  for(let i=0;i<2;i++){
+    const li=2*i, ri=2*i+1;
+    const a = winners.w1[li]!=null ? r16T[li][winners.w1[li]] : {name:null,color:'gray'};
+    const b = winners.w1[ri]!=null ? r16T[ri][winners.w1[ri]] : {name:null,color:'gray'};
+    qfT.push([a,b]);
+  }
+  const sfA = winners.w2[0]!=null ? qfT[0][winners.w2[0]] : {name:null,color:'gray'};
+  const sfB = winners.w2[1]!=null ? qfT[1][winners.w2[1]] : {name:null,color:'gray'};
+  const sfTeam = winners.w3[0]!=null ? [sfA,sfB][winners.w3[0]] : {name:null,color:'gray'};
+  let html='';
+  const [xR32,xR16,xQF,xSF]=colXs;
+  const feedEdge = x => mirrored ? x : x+cardW;
+  const nextEdge = x => mirrored ? x+cardW : x;
+  for(let i=0;i<8;i++){ html+=mCard(xR32,r32C[i]-cardH/2,side,0,i,r32T[i][0],r32T[i][1],winners.w0[i]===0,winners.w0[i]===1); }
+  for(let i=0;i<4;i++){
+    html+=branchConnect(feedEdge(xR32),r32C[2*i],r32C[2*i+1],nextEdge(xR16),r16C[i]);
+    html+=mCard(xR16,r16C[i]-cardH/2,side,1,i,r16T[i][0],r16T[i][1],winners.w1[i]===0,winners.w1[i]===1);
+  }
+  for(let i=0;i<2;i++){
+    html+=branchConnect(feedEdge(xR16),r16C[2*i],r16C[2*i+1],nextEdge(xQF),qfC[i]);
+    html+=mCard(xQF,qfC[i]-cardH/2,side,2,i,qfT[i][0],qfT[i][1],winners.w2[i]===0,winners.w2[i]===1);
+  }
+  html+=branchConnect(feedEdge(xQF),qfC[0],qfC[1],nextEdge(xSF),sfC);
+  html+=mCard(xSF,sfC-cardH/2,side,3,0,sfA,sfB,winners.w3[0]===0,winners.w3[0]===1);
+  return {html, sfTeam, sfC, sfEdge: mirrored ? xSF : xSF+cardW};
+}
+function render(){
+  const colXsL=[0,colStride,2*colStride,3*colStride];
+  const xFinal=4*colStride;
+  const colXsR=[8*colStride,7*colStride,6*colStride,5*colStride];
+  const left = processSide('L',TEAMS_L,COLORS_L,state.L,colXsL,false);
+  const right = processSide('R',TEAMS_R,COLORS_R,state.R,colXsR,true);
+  let html = left.html + right.html;
+  html += hline(left.sfEdge, xFinal, left.sfC);
+  html += hline(right.sfEdge, xFinal+cardW, right.sfC);
+  const finalA = left.sfTeam, finalB = right.sfTeam;
+  html += mCard(xFinal, left.sfC-cardH/2, 'F', 4, 0, finalA, finalB, state.final===0, state.final===1);
+  const champ = state.final!=null ? [finalA,finalB][state.final] : null;
+  const champX = xFinal+cardW/2-100;
+  const champY = left.sfC+cardH/2+34;
+  html += vline(xFinal+cardW/2, left.sfC+cardH/2, champY);
+  html += '<div class="champ" style="left:'+champX+'px;top:'+champY+'px">'+
+    '<div class="trophy">&#127942;</div>'+
+    (champ ? '<span class="name">'+champ.name+'</span>' : '<span class="muted">Pick through the final to crown a champion</span>')+
+    '</div>';
+  const labels=[['Round of 32',0],['Round of 16',colStride],['Quarterfinals',2*colStride],['Semifinals',3*colStride],['Final',4*colStride],['Semifinals',5*colStride],['Quarterfinals',6*colStride],['Round of 16',7*colStride],['Round of 32',8*colStride]];
+  labels.forEach(([t,x])=>{ html += '<div class="coltitle" style="left:'+x+'px">'+t+'</div>'; });
+  document.getElementById('canvas').innerHTML = html;
+}
+render();
+</script>
+</body>
+</html>
